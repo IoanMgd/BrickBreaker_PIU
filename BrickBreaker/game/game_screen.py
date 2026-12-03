@@ -1,0 +1,291 @@
+import time
+
+from PyQt6.QtWidgets import (
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton
+)
+
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QRectF
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
+from game.game_engine import GameEngine
+
+
+class GameArea(QWidget):
+    stats_changed = pyqtSignal(int, int, int, str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.engine = GameEngine(800, 545)
+
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
+
+        self.keys_down = set()
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(16)
+        self.timer.timeout.connect(self.update_game)
+
+        self.last_update = None
+
+    def start(self):
+        self.last_update = time.monotonic()
+        self.timer.start()
+
+        self.setFocus()
+
+    def stop(self):
+        self.timer.stop()
+        self.last_update = None
+
+    def notify_stats(self):
+        self.stats_changed.emit(
+            self.engine.score,
+            self.engine.lives,
+            self.engine.level,
+            self.engine.state
+        )
+
+    def update_game(self):
+        current_time = time.monotonic()
+
+        if self.last_update is None:
+            self.last_update = current_time
+
+        delta_time = min(current_time - self.last_update, 0.05)
+
+        self.last_update = current_time
+
+        # Controlul paletei de la tastatura
+        if self.engine.state in ("ready", "playing"):
+            left_pressed = (Qt.Key.Key_Left in self.keys_down or Qt.Key.Key_A in self.keys_down)
+            right_pressed = (Qt.Key.Key_Right in self.keys_down or Qt.Key.Key_D in self.keys_down)
+
+            direction = int(right_pressed) - int(left_pressed)
+
+            if direction != 0:
+                self.engine.move_paddle(direction * self.engine.paddle.speed * delta_time)
+
+        # Actualizam motorul jocului
+        self.engine.update(delta_time)
+
+        self.notify_stats()
+        self.update()
+
+    def keyPressEvent(self, event):
+        key = event.key()
+
+        if event.isAutoRepeat():
+            return
+
+        # Lansarea mingii
+        if key == Qt.Key.Key_Space:
+            if self.engine.state == "paused":
+                self.engine.toggle_pause()
+            else:
+                self.engine.launch()
+
+        # Pauza
+        elif key == Qt.Key.Key_Escape:
+            self.engine.toggle_pause()
+
+        # Restart
+        elif key == Qt.Key.Key_R:
+            self.engine.reset()
+
+        # Taste pentru deplasarea paletei
+        elif key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_A, Qt.Key.Key_D):
+            self.keys_down.add(key)
+
+        else:
+            super().keyPressEvent(event)
+
+        self.notify_stats()
+        self.update()
+
+    def keyReleaseEvent(self, event):
+        self.keys_down.discard(event.key())
+
+    def mouseMoveEvent(self, event):
+        self.engine.move_paddle_to(event.position().x())
+        self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setFocus()
+
+            if self.engine.state == "ready":
+                self.engine.launch()
+
+            self.notify_stats()
+            self.update()
+
+    def resizeEvent(self, event):
+        self.engine.resize(self.width(), self.height())
+
+        super().resizeEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        # Fundalul suprafetei de joc
+        painter.fillRect(self.rect(), QColor("#101827"))
+
+        # Desenarea caramizilor
+        for brick in self.engine.bricks:
+            if not brick.active:
+                continue
+
+            painter.setBrush(QBrush(QColor(brick.color)))
+            painter.setPen(QPen(QColor("#ffffff"), 1))
+            painter.drawRoundedRect(QRectF(brick.x, brick.y, brick.width, brick.height), 4, 4)
+
+        # Desenarea paletei
+        paddle = self.engine.paddle
+
+        painter.setBrush(QColor("#3498db"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(QRectF(paddle.x, paddle.y, paddle.width, paddle.height), 6, 6)
+
+        # Desenarea mingii
+        ball = self.engine.ball
+
+        painter.setBrush(QColor("#ffffff"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QRectF(ball.x - ball.radius, ball.y - ball.radius, ball.radius * 2, ball.radius * 2))
+
+        # Mesaje afisate in functie de starea jocului
+        messages = {
+            "ready": "SPACE / CLICK - LANSARE",
+            "paused": "PAUZA\nApasa ESC pentru continuare",
+            "game_over": "GAME OVER\nApasa R pentru restart",
+            "won": "AI CASTIGAT!\nApasa R pentru restart"
+        }
+
+        if self.engine.state in messages:
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 125))
+            painter.setPen(QColor("#ffffff"))
+            painter.setFont(QFont("Arial", 20, QFont.Weight.Bold))
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, messages[self.engine.state])
+
+
+class GameScreen(QWidget):
+    back_requested = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.init_ui()
+
+    def init_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        # HUD
+        hud = QWidget()
+        hud.setObjectName("gameHud")
+        hud.setFixedHeight(55)
+
+        hud_layout = QHBoxLayout(hud)
+        hud_layout.setContentsMargins(20, 5, 20, 5)
+
+        self.score_label = QLabel("SCOR: 0")
+        self.level_label = QLabel("NIVEL: 1")
+        self.lives_label = QLabel("VIETI: 3")
+
+        hud_layout.addWidget(self.score_label)
+        hud_layout.addStretch()
+        hud_layout.addWidget(self.level_label)
+        hud_layout.addSpacing(20)
+        hud_layout.addWidget(self.lives_label)
+
+        # Buton Pauza
+        self.pause_button = QPushButton("Pauza")
+        self.pause_button.clicked.connect(self.toggle_pause)
+
+        hud_layout.addWidget(self.pause_button)
+
+        # Buton Restart
+        restart_button = QPushButton("Restart")
+        restart_button.clicked.connect(self.restart_game)
+
+        hud_layout.addWidget(restart_button)
+
+        # Buton Inapoi
+        back_button = QPushButton("Meniu")
+        back_button.clicked.connect(self.back_requested.emit)
+
+        hud_layout.addWidget(back_button)
+
+        # Zona de joc
+        self.game_area = GameArea()
+        self.game_area.stats_changed.connect(self.update_hud)
+
+        layout.addWidget(hud)
+        layout.addWidget(self.game_area)
+
+        self.setStyleSheet("""
+            QWidget#gameHud {
+                background-color: #1b2638;
+            }
+
+            QLabel {
+                color: white;
+                font-size: 14px;
+                font-weight: bold;
+            }
+
+            QPushButton {
+                background-color: #2878d0;
+                color: white;
+                border: none;
+                border-radius: 6px;
+                padding: 8px 12px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #3c90eb;
+            }
+
+            QPushButton:disabled {
+                background-color: #555b65;
+                color: #aaaaaa;
+            }
+        """)
+
+        self.update_hud()
+
+    def update_hud(self, score=None, lives=None, level=None, state=None):
+        engine = self.game_area.engine
+
+        self.score_label.setText(f"SCOR: {engine.score}")
+        self.level_label.setText(f"NIVEL: {engine.level}")
+        self.lives_label.setText(f"VIETI: {engine.lives}")
+        self.pause_button.setText("Continua" if engine.state == "paused" else "Pauza")
+        self.pause_button.setEnabled(engine.state in ("playing", "paused"))
+
+    def toggle_pause(self):
+        self.game_area.engine.toggle_pause()
+        self.update_hud()
+        self.game_area.notify_stats()
+        self.game_area.update()
+
+    def restart_game(self):
+        self.game_area.engine.reset()
+        self.update_hud()
+        self.game_area.notify_stats()
+        self.game_area.update()
+
+    def start_game(self):
+        self.game_area.start()
+
+    def stop_game(self):
+        self.game_area.stop()
