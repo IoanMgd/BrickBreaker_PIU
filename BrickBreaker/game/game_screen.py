@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QRectF
 from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
 from game.game_engine import GameEngine
+from game.leaderboard import add_score
 
 
 class GameArea(QWidget):
@@ -72,6 +73,11 @@ class GameArea(QWidget):
 
         # Actualizam motorul jocului
         self.engine.update(delta_time)
+        
+         # Salvam scorul in clasament o singura data, cand jocul s-a terminat
+        if self.engine.state in ("game_over", "won") and not self.engine.score_saved:
+            add_score(self.engine.score, self.engine.level)
+            self.engine.score_saved = True
 
         self.notify_stats()
         self.update()
@@ -96,7 +102,7 @@ class GameArea(QWidget):
         # Restart
         elif key == Qt.Key.Key_R:
             self.engine.reset()
-            
+
             # TEST: sare la nivelul urmator (de sters inainte de predare)
         elif key == Qt.Key.Key_N:
             self.engine.skip_level()

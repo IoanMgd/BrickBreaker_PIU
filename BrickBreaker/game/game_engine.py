@@ -14,6 +14,8 @@ class GameEngine:
         self.score = 0
         self.lives = 3
         self.level = 1
+        # Scorul se salveaza in clasament o singura data, la sfarsitul jocului
+        self.score_saved = False
 
         # Stari posibile: ready, playing, paused, level_complete, game_over, won
         self.state = "ready"
@@ -118,6 +120,7 @@ class GameEngine:
         self.score = 0
         self.lives = 3
         self.level = 1
+        self.score_saved = False
 
         self.paddle = Paddle(self.width, self.height)
         self.ball = Ball()
