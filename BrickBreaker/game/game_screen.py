@@ -96,6 +96,10 @@ class GameArea(QWidget):
         # Restart
         elif key == Qt.Key.Key_R:
             self.engine.reset()
+            
+            # TEST: sare la nivelul urmator (de sters inainte de predare)
+        elif key == Qt.Key.Key_N:
+            self.engine.skip_level()
 
         # Taste pentru deplasarea paletei
         elif key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_A, Qt.Key.Key_D):
@@ -118,7 +122,7 @@ class GameArea(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self.setFocus()
 
-            if self.engine.state == "ready":
+            if self.engine.state in ("ready", "level_complete"):
                 self.engine.launch()
 
             self.notify_stats()
@@ -161,11 +165,14 @@ class GameArea(QWidget):
         painter.drawEllipse(QRectF(ball.x - ball.radius, ball.y - ball.radius, ball.radius * 2, ball.radius * 2))
 
         # Mesaje afisate in functie de starea jocului
+        engine = self.engine
+
         messages = {
-            "ready": "SPACE / CLICK - LANSARE",
+            "ready": f"NIVELUL {engine.level}: {engine.level_name}\nSPACE / CLICK - LANSARE",
             "paused": "PAUZA\nApasa ESC pentru continuare",
-            "game_over": "GAME OVER\nApasa R pentru restart",
-            "won": "AI CASTIGAT!\nApasa R pentru restart"
+            "level_complete": f"NIVEL {engine.level} COMPLETAT!\nSPACE / CLICK - NIVELUL URMATOR",
+            "game_over": f"GAME OVER\nScor final: {engine.score}\nApasa R pentru restart",
+            "won": f"AI CASTIGAT!\nScor final: {engine.score}\nApasa R pentru restart"
         }
 
         if self.engine.state in messages:
@@ -267,7 +274,7 @@ class GameScreen(QWidget):
         engine = self.game_area.engine
 
         self.score_label.setText(f"SCOR: {engine.score}")
-        self.level_label.setText(f"NIVEL: {engine.level}")
+        self.level_label.setText(f"NIVEL: {engine.level}/{engine.total_levels}")
         self.lives_label.setText(f"VIETI: {engine.lives}")
         self.pause_button.setText("Continua" if engine.state == "paused" else "Pauza")
         self.pause_button.setEnabled(engine.state in ("playing", "paused"))

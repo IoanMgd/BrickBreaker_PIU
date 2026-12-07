@@ -3,6 +3,7 @@ import math
 from game.ball import Ball
 from game.paddle import Paddle
 from game.brick import Brick
+from game.levels import LEVELS
 
 
 class GameEngine:
@@ -14,20 +15,38 @@ class GameEngine:
         self.lives = 3
         self.level = 1
 
-        # Stari posibile: ready, playing, paused, game_over, won
+        # Stari posibile: ready, playing, paused, level_complete, game_over, won
         self.state = "ready"
 
         self.paddle = Paddle(width, height)
         self.ball = Ball()
 
+        self.load_level()
+
+    @property
+    def total_levels(self):
+        return len(LEVELS)
+
+    @property
+    def level_name(self):
+        return LEVELS[self.level - 1]["name"]
+
+    def load_level(self):
+        # Pregatim nivelul curent: caramizi, viteza mingii si pozitia de start
+        config = LEVELS[self.level - 1]
+
         self.bricks = self.create_bricks()
+        self.ball.speed = float(config["ball_speed"])
         self.ball.attach_to(self.paddle)
+
+        self.state = "ready"
 
     def create_bricks(self):
         bricks = []
 
-        rows = 4
-        columns = 8
+        layout = LEVELS[self.level - 1]["layout"]
+
+        columns = max(len(row) for row in layout)
         brick_width = 82
         brick_height = 24
         gap = 8
@@ -36,18 +55,27 @@ class GameEngine:
 
         start_x = (self.width - total_width) / 2
 
-        # Rezistenta initiala pt fiecare rand
-        row_hits = [3, 2, 2, 1]
+        for row_index, row in enumerate(layout):
+            for col_index, symbol in enumerate(row):
+                # Spatiile goale nu genereaza caramizi
+                if not symbol.isdigit() or int(symbol) <= 0:
+                    continue
 
-        for row in range(rows):
-            for col in range(columns):
-                x = start_x + col * (brick_width + gap)
-                y = 35 + row * 32
+                x = start_x + col_index * (brick_width + gap)
+                y = 35 + row_index * 32
 
-                brick = Brick(x, y, brick_width, brick_height, row_hits[row])
-                bricks.append(brick)
+                bricks.append(Brick(x, y, brick_width, brick_height, int(symbol)))
 
         return bricks
+
+    def next_level(self):
+        self.level += 1
+        self.load_level()
+
+    def skip_level(self):
+        # Doar pentru testare: sare direct la nivelul urmator
+        if self.level < self.total_levels:
+            self.next_level()
 
     def resize(self, width, height):
         self.width = max(1, width)
@@ -62,19 +90,23 @@ class GameEngine:
         self.paddle.move_by(distance, self.width)
 
         # Mingea ramane deasupra paletei inainte de lansare
-        if self.state == "ready":
+        if self.state in ("ready", "level_complete"):
             self.ball.attach_to(self.paddle)
 
     def move_paddle_to(self, center_x):
         self.paddle.move_to(center_x, self.width)
 
-        if self.state == "ready":
+        if self.state in ("ready", "level_complete"):
             self.ball.attach_to(self.paddle)
 
     def launch(self):
         if self.state == "ready":
             self.ball.launch()
             self.state = "playing"
+
+        # Dupa terminarea unui nivel, lansarea trece la nivelul urmator
+        elif self.state == "level_complete":
+            self.next_level()
 
     def toggle_pause(self):
         if self.state == "playing":
@@ -87,13 +119,10 @@ class GameEngine:
         self.lives = 3
         self.level = 1
 
-        self.state = "ready"
-
         self.paddle = Paddle(self.width, self.height)
         self.ball = Ball()
 
-        self.bricks = self.create_bricks()
-        self.ball.attach_to(self.paddle)
+        self.load_level()
 
     @staticmethod
     def intersects(rect_a, rect_b):
@@ -228,4 +257,9 @@ class GameEngine:
         # Verificam daca toate caramizile au fost distruse
         if self.state == "playing":
             if not any(brick.active for brick in self.bricks):
-                self.state = "won"
+                if self.level < self.total_levels:
+                    # Mai exista niveluri: mingea revine pe paleta si asteptam lansarea
+                    self.state = "level_complete"
+                    self.ball.attach_to(self.paddle)
+                else:
+                    self.state = "won"
