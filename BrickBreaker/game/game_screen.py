@@ -12,6 +12,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QRectF
 from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
 from game.game_engine import GameEngine
 from game.leaderboard import add_score
+from game.powerup import POWERUP_TYPES
 
 
 class GameArea(QWidget):
@@ -73,8 +74,8 @@ class GameArea(QWidget):
 
         # Actualizam motorul jocului
         self.engine.update(delta_time)
-        
-         # Salvam scorul in clasament o singura data, cand jocul s-a terminat
+
+        # Salvam scorul in clasament o singura data, cand jocul s-a terminat
         if self.engine.state in ("game_over", "won") and not self.engine.score_saved:
             add_score(self.engine.score, self.engine.level)
             self.engine.score_saved = True
@@ -103,7 +104,7 @@ class GameArea(QWidget):
         elif key == Qt.Key.Key_R:
             self.engine.reset()
 
-            # TEST: sare la nivelul urmator (de sters inainte de predare)
+        # TEST: sare la nivelul urmator (de sters inainte de predare)
         elif key == Qt.Key.Key_N:
             self.engine.skip_level()
 
@@ -163,12 +164,36 @@ class GameArea(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawRoundedRect(QRectF(paddle.x, paddle.y, paddle.width, paddle.height), 6, 6)
 
-        # Desenarea mingii
-        ball = self.engine.ball
-
+        # Desenarea mingilor (pot fi mai multe daca s-a prins power-up-ul M)
         painter.setBrush(QColor("#ffffff"))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QRectF(ball.x - ball.radius, ball.y - ball.radius, ball.radius * 2, ball.radius * 2))
+
+        for ball in self.engine.balls:
+            painter.drawEllipse(QRectF(ball.x - ball.radius, ball.y - ball.radius, ball.radius * 2, ball.radius * 2))
+
+        # Desenarea power-up-urilor care cad
+        painter.setFont(QFont("Arial", 11, QFont.Weight.Bold))
+
+        for powerup in self.engine.powerups:
+            r = powerup.radius
+            circle = QRectF(powerup.x - r, powerup.y - r, r * 2, r * 2)
+
+            painter.setBrush(QColor(powerup.color))
+            painter.setPen(QPen(QColor("#ffffff"), 2))
+            painter.drawEllipse(circle)
+
+            painter.drawText(circle, Qt.AlignmentFlag.AlignCenter, powerup.label)
+
+        # Efectele active, cu timpul ramas, in coltul din stanga jos
+        painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
+        painter.setPen(QColor("#ffffff"))
+
+        text_y = self.height() - 8
+
+        for kind, remaining in self.engine.effects.items():
+            name = POWERUP_TYPES[kind]["name"]
+            painter.drawText(10, text_y, f"{name}: {int(remaining) + 1}s")
+            text_y -= 18
 
         # Mesaje afisate in functie de starea jocului
         engine = self.engine
