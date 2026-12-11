@@ -1,8 +1,24 @@
 import math
+import random
 
 from game.ball import Ball
 from game.paddle import Paddle
 from game.brick import Brick
+from game.levels import LEVELS
+from game.powerup import PowerUp, POWERUP_TYPES
+
+POWERUP_DROP_CHANCE = 1
+
+WIDE_PADDLE_FACTOR = 1.5
+SLOW_FACTOR = 0.75
+FAST_FACTOR = 1.3
+
+EXTRA_BALLS = 1
+MAX_BALLS = 5
+
+MAX_SPAWN_ANGLE = 60
+
+BRICK_FLASH_TIME = 0.12
 
 
 class GameEngine:
@@ -14,20 +30,97 @@ class GameEngine:
         self.lives = 3
         self.level = 1
 
-        # Stari posibile: ready, playing, paused, game_over, won
+        self.score_saved = False
+
+        self.powerups = []
+        self.effects = {}
+        self.time_scale = 1.0
+
+        self.events = []
+
         self.state = "ready"
 
         self.paddle = Paddle(width, height)
-        self.ball = Ball()
+
+        self.balls = []
+
+        self.load_level()
+
+    @property
+    def ball(self):
+        return self.balls[0]
+
+    @property
+    def total_levels(self):
+        return len(LEVELS)
+
+    @property
+    def level_name(self):
+        return LEVELS[self.level - 1]["name"]
+
+    def emit(self, name):
+        self.events.append(name)
+
+    def drain_events(self):
+        events = self.events
+        self.events = []
+
+        return events
+
+    def load_level(self):
+        config = LEVELS[self.level - 1]
 
         self.bricks = self.create_bricks()
-        self.ball.attach_to(self.paddle)
+        self.balls = [self.create_ball()]
+
+        self.reset_powerups()
+
+        self.state = "ready"
+
+    def create_ball(self):
+        ball = Ball()
+        ball.speed = float(LEVELS[self.level - 1]["ball_speed"])
+        ball.attach_to(self.paddle)
+
+        return ball
+
+    def spawn_extra_balls(self):
+        source = self.balls[0]
+
+        free_slots = MAX_BALLS - len(self.balls)
+        count = min(EXTRA_BALLS, free_slots)
+
+        if count <= 0:
+            return
+
+        source_angle = math.degrees(math.atan2(source.velocity_x, abs(source.velocity_y)))
+        going_down = source.velocity_y > 0
+
+        candidates = [source_angle - 25, source_angle + 25,
+                      source_angle - 50, source_angle + 50]
+
+        angles = [a for a in candidates
+                  if abs(a) <= MAX_SPAWN_ANGLE and abs(a - source_angle) >= 15]
+
+        for angle in angles[:count]:
+            radians = math.radians(angle)
+
+            ball = Ball()
+            ball.speed = source.speed
+            ball.x = source.x
+            ball.y = source.y
+
+            ball.velocity_x = ball.speed * math.sin(radians)
+            ball.velocity_y = ball.speed * math.cos(radians) * (1 if going_down else -1)
+
+            self.balls.append(ball)
 
     def create_bricks(self):
         bricks = []
 
-        rows = 4
-        columns = 8
+        layout = LEVELS[self.level - 1]["layout"]
+
+        columns = max(len(row) for row in layout)
         brick_width = 82
         brick_height = 24
         gap = 8
@@ -36,18 +129,111 @@ class GameEngine:
 
         start_x = (self.width - total_width) / 2
 
-        # Rezistenta initiala pt fiecare rand
-        row_hits = [3, 2, 2, 1]
+        for row_index, row in enumerate(layout):
+            for col_index, symbol in enumerate(row):
+                if not symbol.isdigit() or int(symbol) <= 0:
+                    continue
 
-        for row in range(rows):
-            for col in range(columns):
-                x = start_x + col * (brick_width + gap)
-                y = 35 + row * 32
+                x = start_x + col_index * (brick_width + gap)
+                y = 35 + row_index * 32
 
-                brick = Brick(x, y, brick_width, brick_height, row_hits[row])
-                bricks.append(brick)
+                bricks.append(Brick(x, y, brick_width, brick_height, int(symbol)))
 
         return bricks
+
+    def next_level(self):
+        self.level += 1
+        self.load_level()
+
+    def skip_level(self):
+        if self.level < self.total_levels:
+            self.next_level()
+
+    def update_flashes(self, delta_time):
+        for brick in self.bricks:
+            if brick.flash > 0:
+                brick.flash = max(0.0, brick.flash - delta_time)
+
+    def reset_powerups(self):
+        self.powerups = []
+        self.effects = {}
+
+        self.apply_effects()
+
+    def maybe_drop_powerup(self, brick):
+        if random.random() < POWERUP_DROP_CHANCE:
+            kind = random.choice(list(POWERUP_TYPES))
+
+            x = brick.x + brick.width / 2
+            y = brick.y + brick.height / 2
+
+            self.powerups.append(PowerUp(kind, x, y))
+
+    def activate_powerup(self, kind):
+        self.emit("powerup")
+
+        duration = POWERUP_TYPES[kind]["duration"]
+
+        if kind == "multi":
+            self.spawn_extra_balls()
+
+        if duration is None:
+            return
+
+        if kind == "slow":
+            self.effects.pop("fast", None)
+        elif kind == "fast":
+            self.effects.pop("slow", None)
+
+        self.effects[kind] = duration
+        self.apply_effects()
+
+    def apply_effects(self):
+        width = self.paddle.base_width
+
+        if "wide" in self.effects:
+            width = width * WIDE_PADDLE_FACTOR
+
+        self.paddle.set_width(width, self.width)
+
+        if "slow" in self.effects:
+            self.time_scale = SLOW_FACTOR
+        elif "fast" in self.effects:
+            self.time_scale = FAST_FACTOR
+        else:
+            self.time_scale = 1.0
+
+    def update_powerups(self, delta_time):
+        paddle_rect = self.get_paddle_rect()
+
+        for powerup in self.powerups:
+            powerup.move(delta_time)
+
+            r = powerup.radius
+            powerup_rect = (powerup.x - r, powerup.y - r, r * 2, r * 2)
+
+            if self.intersects(powerup_rect, paddle_rect):
+                self.activate_powerup(powerup.kind)
+                powerup.active = False
+
+            elif powerup.y - r > self.height:
+                powerup.active = False
+
+        self.powerups = [p for p in self.powerups if p.active]
+
+        expired = []
+
+        for kind in self.effects:
+            self.effects[kind] -= delta_time
+
+            if self.effects[kind] <= 0:
+                expired.append(kind)
+
+        for kind in expired:
+            del self.effects[kind]
+
+        if expired:
+            self.apply_effects()
 
     def resize(self, width, height):
         self.width = max(1, width)
@@ -61,20 +247,22 @@ class GameEngine:
     def move_paddle(self, distance):
         self.paddle.move_by(distance, self.width)
 
-        # Mingea ramane deasupra paletei inainte de lansare
-        if self.state == "ready":
+        if self.state in ("ready", "level_complete"):
             self.ball.attach_to(self.paddle)
 
     def move_paddle_to(self, center_x):
         self.paddle.move_to(center_x, self.width)
 
-        if self.state == "ready":
+        if self.state in ("ready", "level_complete"):
             self.ball.attach_to(self.paddle)
 
     def launch(self):
         if self.state == "ready":
             self.ball.launch()
             self.state = "playing"
+
+        elif self.state == "level_complete":
+            self.next_level()
 
     def toggle_pause(self):
         if self.state == "playing":
@@ -86,14 +274,13 @@ class GameEngine:
         self.score = 0
         self.lives = 3
         self.level = 1
+        self.score_saved = False
 
-        self.state = "ready"
+        self.events = []
 
         self.paddle = Paddle(self.width, self.height)
-        self.ball = Ball()
 
-        self.bricks = self.create_bricks()
-        self.ball.attach_to(self.paddle)
+        self.load_level()
 
     @staticmethod
     def intersects(rect_a, rect_b):
@@ -102,60 +289,55 @@ class GameEngine:
 
         return (ax < bx + bw and ax + aw > bx and ay < by + bh and ay + ah > by)
 
-    def get_ball_rect(self):
-        radius = self.ball.radius
+    def get_ball_rect(self, ball):
+        radius = ball.radius
 
-        return (self.ball.x - radius, self.ball.y - radius, radius * 2, radius * 2)
+        return (ball.x - radius, ball.y - radius, radius * 2, radius * 2)
 
     def get_paddle_rect(self):
         return (self.paddle.x, self.paddle.y, self.paddle.width, self.paddle.height)
 
-    def check_wall_collision(self):
-        ball = self.ball
+    def check_wall_collision(self, ball):
         radius = ball.radius
 
-        # Peretele din stg
         if ball.x - radius <= 0:
             ball.x = radius
             ball.velocity_x = abs(ball.velocity_x)
+            self.emit("wall")
 
-        # Peretele din drt
         elif ball.x + radius >= self.width:
             ball.x = self.width - radius
             ball.velocity_x = -abs(ball.velocity_x)
+            self.emit("wall")
 
-        # Peretele de sus
         if ball.y - radius <= 0:
             ball.y = radius
             ball.velocity_y = abs(ball.velocity_y)
+            self.emit("wall")
 
-    def check_paddle_collision(self):
-        ball = self.ball
+    def check_paddle_collision(self, ball):
         paddle = self.paddle
 
-        # Verificam daca mingea se duce in jos
         if ball.velocity_y <= 0:
             return
 
-        if not self.intersects(self.get_ball_rect(), self.get_paddle_rect()):
+        if not self.intersects(self.get_ball_rect(ball), self.get_paddle_rect()):
             return
 
-        # Pune mingea deasupra paletei
         ball.y = paddle.y - ball.radius
 
-        # Calculam punctul de impact raportat la centrul paletei
+        self.emit("paddle")
+
         impact = (ball.x - paddle.center_x) / (paddle.width / 2)
         impact = max(-1.0, min(1.0, impact))
 
-        # Calculam unghiul de ricoseu
         max_angle = math.radians(65)
         angle = impact * max_angle
 
         ball.velocity_x = ball.speed * math.sin(angle)
         ball.velocity_y = -ball.speed * math.cos(angle)
 
-    def check_brick_collision(self, old_x, old_y):
-        ball = self.ball
+    def check_brick_collision(self, ball, old_x, old_y):
         radius = ball.radius
 
         for brick in self.bricks:
@@ -164,14 +346,19 @@ class GameEngine:
 
             brick_rect = (brick.x, brick.y, brick.width, brick.height)
 
-            if not self.intersects(self.get_ball_rect(), brick_rect):
+            if not self.intersects(self.get_ball_rect(ball), brick_rect):
                 continue
 
-            # Aplicam damage si actualizam scorul
-            brick.damage()
+            destroyed = brick.damage()
             self.score += 10
 
-            # Stabilim directia din care a venit mingea
+            if destroyed:
+                self.emit("brick")
+                self.maybe_drop_powerup(brick)
+            else:
+                self.emit("brick_hit")
+                brick.flash = BRICK_FLASH_TIME
+
             if old_y + radius <= brick.y:
                 ball.y = brick.y - radius
                 ball.velocity_y = -abs(ball.velocity_y)
@@ -191,41 +378,59 @@ class GameEngine:
             else:
                 ball.velocity_y = -ball.velocity_y
 
-            # O singura caramida este procesata pe cadru
             break
 
     def check_life_loss(self):
-        if self.ball.y - self.ball.radius > self.height:
-            self.lives -= 1
+        self.balls = [ball for ball in self.balls
+                      if ball.y - ball.radius <= self.height]
 
-            if self.lives <= 0:
-                self.state = "game_over"
-            else:
-                self.state = "ready"
-                self.ball.attach_to(self.paddle)
+        if self.balls:
+            return
+
+        self.lives -= 1
+
+        self.emit("life_lost")
+
+        self.reset_powerups()
+
+        self.balls = [self.create_ball()]
+
+        if self.lives <= 0:
+            self.state = "game_over"
+            self.emit("game_over")
+        else:
+            self.state = "ready"
 
     def update(self, delta_time):
+        if self.state != "paused":
+            self.update_flashes(delta_time)
+
         if self.state != "playing":
             return
 
-        ball = self.ball
+        for ball in list(self.balls):
+            old_x = ball.x
+            old_y = ball.y
 
-        old_x = ball.x
-        old_y = ball.y
+            ball.move(delta_time * self.time_scale)
 
-        # Actualizam pozitia mingii
-        ball.move(delta_time)
+            self.check_wall_collision(ball)
+            self.check_paddle_collision(ball)
 
-        # Verificam coliziunile
-        self.check_wall_collision()
-        self.check_paddle_collision()
+            self.check_brick_collision(ball, old_x, old_y)
 
-        self.check_brick_collision(old_x, old_y)
+        self.update_powerups(delta_time)
 
-        # Verificam pierderea unei vieti
         self.check_life_loss()
 
-        # Verificam daca toate caramizile au fost distruse
         if self.state == "playing":
             if not any(brick.active for brick in self.bricks):
-                self.state = "won"
+                self.reset_powerups()
+
+                if self.level < self.total_levels:
+                    self.state = "level_complete"
+                    self.balls = [self.create_ball()]
+                    self.emit("level_complete")
+                else:
+                    self.state = "won"
+                    self.emit("win")

@@ -9,9 +9,10 @@ class Brick:
         self.hits = hits
         self.active = True
 
+        self.flash = 0.0
+
     @property
     def color(self):
-        # Culoarea depinde de rezistenta ramasa
         if self.hits >= 3:
             return "#c0392b"
         elif self.hits == 2:

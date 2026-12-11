@@ -1,6 +1,7 @@
 from PyQt6.QtWidgets import QMainWindow, QStackedWidget
 from ui.main_menu import MainMenuWidget
 from game.game_screen import GameScreen
+from game.audio_manager import get_audio
 
 
 class MainWindow(QMainWindow):
@@ -32,12 +33,17 @@ class MainWindow(QMainWindow):
         # Conectarea semnalului pentru intoarcerea la meniu
         self.game_screen.back_requested.connect(self.show_menu)
 
+        # Muzica de meniu
+        get_audio().play_music("menu")
+
     def show_game(self):
+        get_audio().play_music("game")
         self.stacked_widget.setCurrentWidget(self.game_screen)
         self.game_screen.start_game()
 
     def show_menu(self):
         self.game_screen.stop_game()
+        get_audio().play_music("menu")
         self.stacked_widget.setCurrentWidget(self.main_menu)
 
     def on_leaderboard_clicked(self):
