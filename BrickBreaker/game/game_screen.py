@@ -13,6 +13,7 @@ from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
 from game.game_engine import GameEngine
 from game.leaderboard import add_score
 from game.powerup import POWERUP_TYPES
+from game.audio_manager import get_audio
 
 
 class GameArea(QWidget):
@@ -62,7 +63,6 @@ class GameArea(QWidget):
 
         self.last_update = current_time
 
-        # Controlul paletei de la tastatura
         if self.engine.state in ("ready", "playing"):
             left_pressed = (Qt.Key.Key_Left in self.keys_down or Qt.Key.Key_A in self.keys_down)
             right_pressed = (Qt.Key.Key_Right in self.keys_down or Qt.Key.Key_D in self.keys_down)
@@ -72,10 +72,13 @@ class GameArea(QWidget):
             if direction != 0:
                 self.engine.move_paddle(direction * self.engine.paddle.speed * delta_time)
 
-        # Actualizam motorul jocului
         self.engine.update(delta_time)
 
-        # Salvam scorul in clasament o singura data, cand jocul s-a terminat
+        audio = get_audio()
+
+        for event in self.engine.drain_events():
+            audio.play_sfx(event)
+
         if self.engine.state in ("game_over", "won") and not self.engine.score_saved:
             add_score(self.engine.score, self.engine.level)
             self.engine.score_saved = True
@@ -89,26 +92,21 @@ class GameArea(QWidget):
         if event.isAutoRepeat():
             return
 
-        # Lansarea mingii
         if key == Qt.Key.Key_Space:
             if self.engine.state == "paused":
                 self.engine.toggle_pause()
             else:
                 self.engine.launch()
 
-        # Pauza
         elif key == Qt.Key.Key_Escape:
             self.engine.toggle_pause()
 
-        # Restart
         elif key == Qt.Key.Key_R:
             self.engine.reset()
 
-        # TEST: sare la nivelul urmator (de sters inainte de predare)
         elif key == Qt.Key.Key_N:
             self.engine.skip_level()
 
-        # Taste pentru deplasarea paletei
         elif key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_A, Qt.Key.Key_D):
             self.keys_down.add(key)
 
@@ -145,33 +143,30 @@ class GameArea(QWidget):
 
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        # Fundalul suprafetei de joc
         painter.fillRect(self.rect(), QColor("#101827"))
 
-        # Desenarea caramizilor
         for brick in self.engine.bricks:
             if not brick.active:
                 continue
 
-            painter.setBrush(QBrush(QColor(brick.color)))
+            color = "#ffffff" if brick.flash > 0 else brick.color
+
+            painter.setBrush(QBrush(QColor(color)))
             painter.setPen(QPen(QColor("#ffffff"), 1))
             painter.drawRoundedRect(QRectF(brick.x, brick.y, brick.width, brick.height), 4, 4)
 
-        # Desenarea paletei
         paddle = self.engine.paddle
 
         painter.setBrush(QColor("#3498db"))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawRoundedRect(QRectF(paddle.x, paddle.y, paddle.width, paddle.height), 6, 6)
 
-        # Desenarea mingilor (pot fi mai multe daca s-a prins power-up-ul M)
         painter.setBrush(QColor("#ffffff"))
         painter.setPen(Qt.PenStyle.NoPen)
 
         for ball in self.engine.balls:
             painter.drawEllipse(QRectF(ball.x - ball.radius, ball.y - ball.radius, ball.radius * 2, ball.radius * 2))
 
-        # Desenarea power-up-urilor care cad
         painter.setFont(QFont("Arial", 11, QFont.Weight.Bold))
 
         for powerup in self.engine.powerups:
@@ -184,7 +179,6 @@ class GameArea(QWidget):
 
             painter.drawText(circle, Qt.AlignmentFlag.AlignCenter, powerup.label)
 
-        # Efectele active, cu timpul ramas, in coltul din stanga jos
         painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
         painter.setPen(QColor("#ffffff"))
 
@@ -195,7 +189,6 @@ class GameArea(QWidget):
             painter.drawText(10, text_y, f"{name}: {int(remaining) + 1}s")
             text_y -= 18
 
-        # Mesaje afisate in functie de starea jocului
         engine = self.engine
 
         messages = {
@@ -226,7 +219,6 @@ class GameScreen(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # HUD
         hud = QWidget()
         hud.setObjectName("gameHud")
         hud.setFixedHeight(55)
@@ -244,25 +236,21 @@ class GameScreen(QWidget):
         hud_layout.addSpacing(20)
         hud_layout.addWidget(self.lives_label)
 
-        # Buton Pauza
         self.pause_button = QPushButton("Pauza")
         self.pause_button.clicked.connect(self.toggle_pause)
 
         hud_layout.addWidget(self.pause_button)
 
-        # Buton Restart
         restart_button = QPushButton("Restart")
         restart_button.clicked.connect(self.restart_game)
 
         hud_layout.addWidget(restart_button)
 
-        # Buton Inapoi
         back_button = QPushButton("Meniu")
         back_button.clicked.connect(self.back_requested.emit)
 
         hud_layout.addWidget(back_button)
 
-        # Zona de joc
         self.game_area = GameArea()
         self.game_area.stats_changed.connect(self.update_hud)
 

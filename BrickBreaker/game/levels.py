@@ -1,14 +1,4 @@
-# Configuratia nivelurilor.
-#
-# Fiecare nivel are:
-#   - name:       numele afisat jucatorului
-#   - ball_speed: viteza mingii (px/s) in nivelul respectiv
-#   - layout:     matrice de caractere, un rand de text = un rand de caramizi
-#                 '1', '2', '3' = caramida cu atatea lovituri de rezistenta
-#                 '.' = loc gol
-#
-# Pentru a adauga un nivel nou, adaugati inca un dictionar in lista LEVELS.
-# Toate randurile unui nivel trebuie sa aiba aceeasi lungime (max. 8 coloane).
+
 
 LEVELS = [
     {

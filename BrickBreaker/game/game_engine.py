@@ -7,22 +7,18 @@ from game.brick import Brick
 from game.levels import LEVELS
 from game.powerup import PowerUp, POWERUP_TYPES
 
-# Sansa ca o caramida sparta sa lase un power-up (0.25 = 25%)
-# Pentru teste poate fi pusa temporar pe 1.0
 POWERUP_DROP_CHANCE = 1
 
-# Cu cat se mareste paleta si cum se schimba viteza mingii
 WIDE_PADDLE_FACTOR = 1.5
 SLOW_FACTOR = 0.75
 FAST_FACTOR = 1.3
 
-# Power-up-ul "mingi extra": cate mingi apar si cate pot exista in total
 EXTRA_BALLS = 1
 MAX_BALLS = 5
 
-# Unghiul maxim fata de verticala al unei mingi nou aparute (grade)
-# Il limitam ca mingea sa nu mearga aproape orizontal
 MAX_SPAWN_ANGLE = 60
+
+BRICK_FLASH_TIME = 0.12
 
 
 class GameEngine:
@@ -34,27 +30,24 @@ class GameEngine:
         self.lives = 3
         self.level = 1
 
-        # Scorul se salveaza in clasament o singura data, la sfarsitul jocului
         self.score_saved = False
 
-        # Power-up-uri care cad si efecte active (tip -> secunde ramase)
         self.powerups = []
         self.effects = {}
         self.time_scale = 1.0
 
-        # Stari posibile: ready, playing, paused, level_complete, game_over, won
+        self.events = []
+
         self.state = "ready"
 
         self.paddle = Paddle(width, height)
 
-        # Lista de mingi aflate in joc (la inceput exista una singura)
         self.balls = []
 
         self.load_level()
 
     @property
     def ball(self):
-        # Mingea principala: cea care sta pe paleta inainte de lansare
         return self.balls[0]
 
     @property
@@ -65,8 +58,16 @@ class GameEngine:
     def level_name(self):
         return LEVELS[self.level - 1]["name"]
 
+    def emit(self, name):
+        self.events.append(name)
+
+    def drain_events(self):
+        events = self.events
+        self.events = []
+
+        return events
+
     def load_level(self):
-        # Pregatim nivelul curent: caramizi, viteza mingii si pozitia de start
         config = LEVELS[self.level - 1]
 
         self.bricks = self.create_bricks()
@@ -77,7 +78,6 @@ class GameEngine:
         self.state = "ready"
 
     def create_ball(self):
-        # Minge noua, cu viteza nivelului curent, asezata pe paleta
         ball = Ball()
         ball.speed = float(LEVELS[self.level - 1]["ball_speed"])
         ball.attach_to(self.paddle)
@@ -85,7 +85,6 @@ class GameEngine:
         return ball
 
     def spawn_extra_balls(self):
-        # Mingile noi pornesc din pozitia unei mingi aflate deja in joc
         source = self.balls[0]
 
         free_slots = MAX_BALLS - len(self.balls)
@@ -94,12 +93,9 @@ class GameEngine:
         if count <= 0:
             return
 
-        # Unghiul mingii sursa fata de verticala (in grade, intre -90 si 90)
         source_angle = math.degrees(math.atan2(source.velocity_x, abs(source.velocity_y)))
         going_down = source.velocity_y > 0
 
-        # Unghiuri candidate, in ordinea preferintei. Le pastram doar pe cele
-        # care nu sunt prea orizontale si difera suficient de mingea sursa.
         candidates = [source_angle - 25, source_angle + 25,
                       source_angle - 50, source_angle + 50]
 
@@ -135,7 +131,6 @@ class GameEngine:
 
         for row_index, row in enumerate(layout):
             for col_index, symbol in enumerate(row):
-                # Spatiile goale nu genereaza caramizi
                 if not symbol.isdigit() or int(symbol) <= 0:
                     continue
 
@@ -151,12 +146,15 @@ class GameEngine:
         self.load_level()
 
     def skip_level(self):
-        # Doar pentru testare: sare direct la nivelul urmator
         if self.level < self.total_levels:
             self.next_level()
 
+    def update_flashes(self, delta_time):
+        for brick in self.bricks:
+            if brick.flash > 0:
+                brick.flash = max(0.0, brick.flash - delta_time)
+
     def reset_powerups(self):
-        # Sterge power-up-urile care cad si opreste toate efectele
         self.powerups = []
         self.effects = {}
 
@@ -166,35 +164,31 @@ class GameEngine:
         if random.random() < POWERUP_DROP_CHANCE:
             kind = random.choice(list(POWERUP_TYPES))
 
-            # Power-up-ul apare in centrul caramizii sparte
             x = brick.x + brick.width / 2
             y = brick.y + brick.height / 2
 
             self.powerups.append(PowerUp(kind, x, y))
 
     def activate_powerup(self, kind):
+        self.emit("powerup")
+
         duration = POWERUP_TYPES[kind]["duration"]
 
-        # Power-up-ul M adauga imediat o minge noua in joc
         if kind == "multi":
             self.spawn_extra_balls()
 
-        # Efectele instante (fara durata) nu apar in lista de efecte active
         if duration is None:
             return
 
-        # Slow motion si viteza mare se anuleaza intre ele
         if kind == "slow":
             self.effects.pop("fast", None)
         elif kind == "fast":
             self.effects.pop("slow", None)
 
-        # Daca efectul e deja activ, doar ii resetam timpul
         self.effects[kind] = duration
         self.apply_effects()
 
     def apply_effects(self):
-        # Setam paleta si viteza jocului in functie de efectele active
         width = self.paddle.base_width
 
         if "wide" in self.effects:
@@ -219,17 +213,14 @@ class GameEngine:
             powerup_rect = (powerup.x - r, powerup.y - r, r * 2, r * 2)
 
             if self.intersects(powerup_rect, paddle_rect):
-                # Prins cu paleta
                 self.activate_powerup(powerup.kind)
                 powerup.active = False
 
             elif powerup.y - r > self.height:
-                # A cazut in afara ecranului
                 powerup.active = False
 
         self.powerups = [p for p in self.powerups if p.active]
 
-        # Scadem timpul efectelor active
         expired = []
 
         for kind in self.effects:
@@ -256,7 +247,6 @@ class GameEngine:
     def move_paddle(self, distance):
         self.paddle.move_by(distance, self.width)
 
-        # Mingea ramane deasupra paletei inainte de lansare
         if self.state in ("ready", "level_complete"):
             self.ball.attach_to(self.paddle)
 
@@ -271,7 +261,6 @@ class GameEngine:
             self.ball.launch()
             self.state = "playing"
 
-        # Dupa terminarea unui nivel, lansarea trece la nivelul urmator
         elif self.state == "level_complete":
             self.next_level()
 
@@ -286,6 +275,8 @@ class GameEngine:
         self.lives = 3
         self.level = 1
         self.score_saved = False
+
+        self.events = []
 
         self.paddle = Paddle(self.width, self.height)
 
@@ -309,39 +300,37 @@ class GameEngine:
     def check_wall_collision(self, ball):
         radius = ball.radius
 
-        # Peretele din stg
         if ball.x - radius <= 0:
             ball.x = radius
             ball.velocity_x = abs(ball.velocity_x)
+            self.emit("wall")
 
-        # Peretele din drt
         elif ball.x + radius >= self.width:
             ball.x = self.width - radius
             ball.velocity_x = -abs(ball.velocity_x)
+            self.emit("wall")
 
-        # Peretele de sus
         if ball.y - radius <= 0:
             ball.y = radius
             ball.velocity_y = abs(ball.velocity_y)
+            self.emit("wall")
 
     def check_paddle_collision(self, ball):
         paddle = self.paddle
 
-        # Verificam daca mingea se duce in jos
         if ball.velocity_y <= 0:
             return
 
         if not self.intersects(self.get_ball_rect(ball), self.get_paddle_rect()):
             return
 
-        # Pune mingea deasupra paletei
         ball.y = paddle.y - ball.radius
 
-        # Calculam punctul de impact raportat la centrul paletei
+        self.emit("paddle")
+
         impact = (ball.x - paddle.center_x) / (paddle.width / 2)
         impact = max(-1.0, min(1.0, impact))
 
-        # Calculam unghiul de ricoseu
         max_angle = math.radians(65)
         angle = impact * max_angle
 
@@ -360,15 +349,16 @@ class GameEngine:
             if not self.intersects(self.get_ball_rect(ball), brick_rect):
                 continue
 
-            # Aplicam damage si actualizam scorul
             destroyed = brick.damage()
             self.score += 10
 
-            # O caramida complet distrusa poate lasa un power-up
             if destroyed:
+                self.emit("brick")
                 self.maybe_drop_powerup(brick)
+            else:
+                self.emit("brick_hit")
+                brick.flash = BRICK_FLASH_TIME
 
-            # Stabilim directia din care a venit mingea
             if old_y + radius <= brick.y:
                 ball.y = brick.y - radius
                 ball.velocity_y = -abs(ball.velocity_y)
@@ -388,12 +378,9 @@ class GameEngine:
             else:
                 ball.velocity_y = -ball.velocity_y
 
-            # O singura caramida este procesata pe cadru
             break
 
     def check_life_loss(self):
-        # Mingile cazute sub ecran dispar; o viata se pierde abia cand
-        # nu mai ramane nicio minge in joc
         self.balls = [ball for ball in self.balls
                       if ball.y - ball.radius <= self.height]
 
@@ -402,49 +389,48 @@ class GameEngine:
 
         self.lives -= 1
 
-        # La pierderea unei vieti se pierd si power-up-urile
+        self.emit("life_lost")
+
         self.reset_powerups()
 
-        # Pregatim o minge noua, asezata pe paleta
         self.balls = [self.create_ball()]
 
         if self.lives <= 0:
             self.state = "game_over"
+            self.emit("game_over")
         else:
             self.state = "ready"
 
     def update(self, delta_time):
+        if self.state != "paused":
+            self.update_flashes(delta_time)
+
         if self.state != "playing":
             return
 
-        # Procesam fiecare minge aflata in joc
         for ball in list(self.balls):
             old_x = ball.x
             old_y = ball.y
 
-            # Actualizam pozitia mingii (mai lent daca slow motion e activ)
             ball.move(delta_time * self.time_scale)
 
-            # Verificam coliziunile
             self.check_wall_collision(ball)
             self.check_paddle_collision(ball)
 
             self.check_brick_collision(ball, old_x, old_y)
 
-        # Miscam power-up-urile si actualizam efectele active
         self.update_powerups(delta_time)
 
-        # Verificam pierderea unei vieti
         self.check_life_loss()
 
-        # Verificam daca toate caramizile au fost distruse
         if self.state == "playing":
             if not any(brick.active for brick in self.bricks):
                 self.reset_powerups()
 
                 if self.level < self.total_levels:
-                    # Mai exista niveluri: mingea revine pe paleta si asteptam lansarea
                     self.state = "level_complete"
                     self.balls = [self.create_ball()]
+                    self.emit("level_complete")
                 else:
                     self.state = "won"
+                    self.emit("win")

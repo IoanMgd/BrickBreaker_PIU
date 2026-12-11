@@ -16,15 +16,13 @@ class Paddle:
         return self.x + self.width / 2
 
     def move_to(self, center_x, area_width):
-        # Nu permitem iesirea paletei in afara suprafetei de joc
         max_x = max(0, area_width - self.width)
         self.x = max(0, min(center_x - self.width / 2, max_x))
 
     def move_by(self, distance, area_width):
         self.move_to(self.center_x + distance, area_width)
-        
+
     def set_width(self, width, area_width):
-        # Schimbam latimea pastrand centrul paletei in acelasi loc
         center = self.center_x
 
         self.width = width
