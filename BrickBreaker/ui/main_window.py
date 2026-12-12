@@ -2,6 +2,7 @@ from PyQt6.QtWidgets import QMainWindow, QStackedWidget
 from ui.main_menu import MainMenuWidget
 from game.game_screen import GameScreen
 from game.audio_manager import get_audio
+from ui.leaderboard_screen import LeaderboardScreen
 
 
 class MainWindow(QMainWindow):
@@ -20,8 +21,12 @@ class MainWindow(QMainWindow):
         # Ecranul de joc
         self.game_screen = GameScreen()
 
+        # Ecranul de clasament
+        self.leaderboard_screen = LeaderboardScreen()
+
         self.stacked_widget.addWidget(self.main_menu)
         self.stacked_widget.addWidget(self.game_screen)
+        self.stacked_widget.addWidget(self.leaderboard_screen)
         self.stacked_widget.setCurrentWidget(self.main_menu)
 
         # Conectarea semnalelor meniului
@@ -32,6 +37,7 @@ class MainWindow(QMainWindow):
 
         # Conectarea semnalului pentru intoarcerea la meniu
         self.game_screen.back_requested.connect(self.show_menu)
+        self.leaderboard_screen.back_requested.connect(self.show_menu)
 
         # Muzica de meniu
         get_audio().play_music("menu")
@@ -47,7 +53,8 @@ class MainWindow(QMainWindow):
         self.stacked_widget.setCurrentWidget(self.main_menu)
 
     def on_leaderboard_clicked(self):
-        print("Tranzitie catre ecranul de Clasament...")
+        self.leaderboard_screen.refresh()
+        self.stacked_widget.setCurrentWidget(self.leaderboard_screen)
 
     def on_settings_clicked(self):
         print("Tranzitie catre ecranul de Setari...")
