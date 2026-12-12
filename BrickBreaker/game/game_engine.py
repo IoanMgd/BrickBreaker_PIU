@@ -20,6 +20,8 @@ MAX_SPAWN_ANGLE = 60
 
 BRICK_FLASH_TIME = 0.12
 
+PADDLE_ACTIVE_STATES = ("ready", "playing")
+
 
 class GameEngine:
     def __init__(self, width=800, height=545):
@@ -245,15 +247,21 @@ class GameEngine:
             self.ball.attach_to(self.paddle)
 
     def move_paddle(self, distance):
+        if self.state not in PADDLE_ACTIVE_STATES:
+            return
+
         self.paddle.move_by(distance, self.width)
 
-        if self.state in ("ready", "level_complete"):
+        if self.state == "ready":
             self.ball.attach_to(self.paddle)
 
     def move_paddle_to(self, center_x):
+        if self.state not in PADDLE_ACTIVE_STATES:
+            return
+
         self.paddle.move_to(center_x, self.width)
 
-        if self.state in ("ready", "level_complete"):
+        if self.state == "ready":
             self.ball.attach_to(self.paddle)
 
     def launch(self):
