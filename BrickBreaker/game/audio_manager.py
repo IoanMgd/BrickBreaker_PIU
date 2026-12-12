@@ -3,6 +3,8 @@ from pathlib import Path
 from PyQt6.QtCore import QUrl
 from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect
 
+from game.settings import get_settings
+
 SOUNDS_DIR = Path(__file__).resolve().parent.parent / "assets" / "sounds"
 
 
@@ -29,9 +31,11 @@ POOL_SIZE = 3
 
 class AudioManager:
     def __init__(self):
-        self.sfx_volume = 0.6
-        self.music_volume = 0.35
-        self.muted = False
+        settings = get_settings()
+
+        self.sfx_volume = settings["sfx_volume"]
+        self.music_volume = settings["music_volume"]
+        self.muted = settings["muted"]
 
         self.pools = {}
         self.pool_index = {}
