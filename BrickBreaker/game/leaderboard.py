@@ -91,3 +91,22 @@ def add_score(score, level, name="Jucator"):
             return rank
 
     return None
+
+def delete_latest_score():
+    scores = load_scores()
+    if not scores:
+        return None
+
+    latest_index = max(
+        range(len(scores)),
+        key=lambda i: (scores[i].get("date", ""), i)
+    )
+    removed = scores.pop(latest_index)
+
+    if save_scores(scores):
+        return removed
+    return None
+
+
+def clear_scores():
+    return save_scores([])
