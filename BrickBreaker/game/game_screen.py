@@ -264,6 +264,8 @@ class GameScreen(QWidget):
         back_button.clicked.connect(self.back_requested.emit)
 
         hud_layout.addWidget(back_button)
+        for button in (self.pause_button, restart_button, back_button):
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
         self.game_area = GameArea()
         self.game_area.stats_changed.connect(self.update_hud)
