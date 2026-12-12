@@ -14,6 +14,7 @@ from game.game_engine import GameEngine
 from game.leaderboard import add_score
 from game.powerup import POWERUP_TYPES
 from game.audio_manager import get_audio
+from game.settings import get_palette
 
 
 class GameArea(QWidget):
@@ -143,25 +144,35 @@ class GameArea(QWidget):
 
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        painter.fillRect(self.rect(), QColor("#101827"))
+        palette = get_palette()
+
+        painter.fillRect(self.rect(), QColor(palette["bg"]))
 
         for brick in self.engine.bricks:
             if not brick.active:
                 continue
 
-            color = "#ffffff" if brick.flash > 0 else brick.color
+            brick_color = palette["bricks"].get(brick.hits, palette["bricks"][1])
+            color = "#ffffff" if brick.flash > 0 else brick_color
 
             painter.setBrush(QBrush(QColor(color)))
             painter.setPen(QPen(QColor("#ffffff"), 1))
-            painter.drawRoundedRect(QRectF(brick.x, brick.y, brick.width, brick.height), 4, 4)
+            rect = QRectF(brick.x, brick.y, brick.width, brick.height)
+            painter.drawRoundedRect(rect, 4, 4)
+
+            if palette["show_brick_numbers"] and brick.flash <= 0:
+                text_color = "black" if QColor(color).lightness() > 160 else "white"
+                painter.setPen(QColor(text_color))
+                painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
+                painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(brick.hits))
 
         paddle = self.engine.paddle
 
-        painter.setBrush(QColor("#3498db"))
+        painter.setBrush(QColor(palette["paddle"]))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawRoundedRect(QRectF(paddle.x, paddle.y, paddle.width, paddle.height), 6, 6)
 
-        painter.setBrush(QColor("#ffffff"))
+        painter.setBrush(QColor(palette["ball"]))
         painter.setPen(Qt.PenStyle.NoPen)
 
         for ball in self.engine.balls:
@@ -172,11 +183,14 @@ class GameArea(QWidget):
         for powerup in self.engine.powerups:
             r = powerup.radius
             circle = QRectF(powerup.x - r, powerup.y - r, r * 2, r * 2)
+            pu_color = palette["powerups"].get(powerup.kind, powerup.color)
 
-            painter.setBrush(QColor(powerup.color))
+            painter.setBrush(QColor(pu_color))
             painter.setPen(QPen(QColor("#ffffff"), 2))
             painter.drawEllipse(circle)
 
+            text_color = "black" if QColor(pu_color).lightness() > 160 else "white"
+            painter.setPen(QColor(text_color))
             painter.drawText(circle, Qt.AlignmentFlag.AlignCenter, powerup.label)
 
         painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
